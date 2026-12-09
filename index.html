@@ -243,7 +243,6 @@
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
-  <!-- 상단 HUD 헤더 -->
   <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
     <div class="max-w-[1380px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5">
@@ -324,11 +323,19 @@
         >
           초기화
         </button>
+
+        <a
+          href="https://bluessam95.github.io/Englishgame-hub/"
+          class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold flex items-center gap-1 transition shadow-2xs"
+          title="게임 허브 대문으로 돌아가기"
+        >
+          <span>🏠</span>
+          <span>대문으로</span>
+        </a>
       </div>
     </div>
   </header>
 
-  <!-- 알림 토스트 -->
   <div id="toast-banner" class="fixed bottom-5 right-5 z-50 max-w-sm hidden">
     <div id="toast-inner" class="px-4 py-3 rounded-2xl shadow-xl border text-sm font-semibold flex items-center gap-2.5 bg-slate-900 text-white border-slate-700">
       <span id="toast-icon">✨</span>
@@ -336,7 +343,6 @@
     </div>
   </div>
 
-  <!-- 모바일 사이드바 백드롭 -->
   <div
     id="mobile-sidebar-backdrop"
     onclick="closeMobileSidebar()"
@@ -344,7 +350,6 @@
   ></div>
 
   <div class="flex-1 max-w-[1380px] w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 flex flex-col lg:flex-row gap-5 items-start">
-    <!-- 좌측 문법 1~15번 사이드바 -->
     <aside
       id="grammar-sidebar"
       class="fixed lg:sticky top-0 lg:top-[76px] left-0 z-40 lg:z-10 h-screen lg:h-[calc(100vh-96px)] w-[84vw] max-w-[340px] lg:w-[320px] shrink-0 -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out bg-white lg:bg-transparent border-r lg:border-r-0 border-slate-200 flex flex-col"
@@ -367,7 +372,6 @@
       </div>
     </aside>
 
-    <!-- 메인 학습 영역 -->
     <main class="flex-1 min-w-0 w-full space-y-5">
       <div class="game-card p-4 sm:p-5 bg-gradient-to-br from-white via-blue-50/35 to-indigo-50/45">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -510,7 +514,6 @@
     </main>
   </div>
 
-  <!-- 배지 모달 -->
   <div id="badge-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="game-card max-w-lg w-full p-6 space-y-4 animate-pop">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -526,7 +529,6 @@
     </div>
   </div>
 
-  <!-- 초기화 모달 -->
   <div id="reset-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="game-card max-w-sm w-full p-6 space-y-4 animate-pop text-center">
       <div class="text-3xl">⚠️</div>
@@ -543,7 +545,6 @@
     </div>
   </div>
 
-  <!-- 오답 복습 모달 -->
   <div id="review-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="game-card max-w-2xl w-full p-5 sm:p-6 space-y-4 animate-pop max-h-[88vh] flex flex-col">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
@@ -551,7 +552,7 @@
           <span class="text-2xl">🩺</span>
           <div>
             <h3 class="text-lg font-extrabold text-slate-900">오답 복습 큐 (약점 문법 재도전)</h3>
-            <p class="text-xs text-slate-500">틀린 문항을 다시 맞히면 복습 큐에서 빠지고 첫 클리어 시 복습 보너스(+3 XP)를 받습니다.</p>
+            <p class="text-xs text-slate-500">틀린 문항을 다시 맞히면 복습 큐에서 빠지고 복습 보너스(+5 XP)를 받습니다.</p>
           </div>
         </div>
         <button type="button" onclick="closeReviewModal()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold">
@@ -563,7 +564,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'middle_school_15_grammar_quest_v4';
+    const STORAGE_KEY = 'middle_school_15_grammar_quest_v3';
 
     function hashSeedString(seedStr) {
       let h = 2166136261 >>> 0;
@@ -778,7 +779,7 @@
               context: '아침 독서 챌린지 기사에서 학생들의 습관을 소개해.',
               korean: '많은 학생들이 아침에 웹소설을 읽는다.',
               hintGroups: [['Many students', 'read'], ['web novels', 'in the morning']],
-              acceptedAnswers: ['Many students read web novels in the morning.'],
+              acceptedAnswers: ['Many students read web novels in the morning.', 'Many students read web novels in the morning.'],
               modelAnswer: 'Many students read web novels in the morning.',
               grammarTokens: ['many', 'students', 'read', 'in'],
               vocabTokens: ['web', 'novels', 'morning'],
@@ -1027,7 +1028,7 @@
           ],
           중: [
             { id: 't3-p-m1', context: '그린 선생님의 스페인어 학습 기간을 소개해.', question: 'Ms. Green __________ Spanish for three years.', options: ['studied', 'has studied', 'is studying', 'will study'], answer: 1, explanation: 'for three years와 함께 과거부터 현재까지 이어지는 학습이므로 has studied가 맞습니다.' },
-            { id: 't3-p-m2', context: '어제 열쇠를 잃어버렸던 사실을 회상해 말해.', question: 'I __________ my keys yesterday.', options: ['have lost', 'lost', 'am losing', 'lose'], answer: 1, explanation: 'yesterday가 있으므로 과거시제 lost를 씁니다.' },
+            { id: 't3-p-m2', context: '어제 열쇠를 잃어버린 탓에 지금 문 열기가 어려워.', question: 'I __________ my keys yesterday, so I couldn\'t open the door.', options: ['have lost', 'lost', 'am losing', 'lose'], answer: 1, explanation: 'yesterday가 있으므로 과거시제 lost를 씁니다.' },
             { id: 't3-p-m3', context: '지금까지 한식 체험 경험이 있는지 물어봐.', question: '__________ you ever __________ Korean food?', options: ['Did / try', 'Have / tried', 'Are / trying', 'Will / try'], answer: 1, explanation: 'ever가 쓰인 경험 질문이므로 Have you ever tried가 자연스럽습니다.' },
             { id: 't3-p-m4', context: '2020년부터 서울에 계속 거주 중인 친구 이야기야.', question: 'They __________ in Seoul since 2020.', options: ['lived', 'have lived', 'are living', 'will live'], answer: 1, explanation: 'since 2020과 함께 계속 살고 있으므로 have lived가 맞습니다.' },
             {
@@ -1101,18 +1102,6 @@
             }
           ],
           중: [
-            {
-              newsBadge: '배열 3 복습',
-              context: '강가 쓰레기 줍기 봉사 기록을 현재완료로 써 보자.',
-              korean: '학생들은 2023년부터 강가 쓰레기를 주워 왔다.',
-              hintGroups: [['have picked up', 'garbage'], ['near the river', 'since 2023']],
-              acceptedAnswers: ['Students have picked up the garbage near the river since 2023.', 'Students have picked up garbage near the river since 2023.', 'Students have picked up trash near the river since 2023.'],
-              modelAnswer: 'Students have picked up the garbage near the river since 2023.',
-              grammarTokens: ['have', 'picked', 'up', 'since'],
-              vocabTokens: ['students', 'garbage', 'river', '2023'],
-              grammarFeedback: 'since 2023과 함께 이어지는 동작이므로 현재완료 have picked up을 씁니다.',
-              vocabFeedback: '강 근처 명사구 앞에는 정관사 the를 붙여 near the river로 쓰세요.'
-            },
             {
               newsBadge: '청소년 뉴스 · 과학 동아리',
               context: '지난주 과학 체험 활동 결과를 과거시제로 전해.',
@@ -1781,7 +1770,7 @@
               context: '학교 정원 기사를 써 봐.',
               korean: '나는 피는 꽃들을 보았다.',
               hintGroups: [['I saw', 'blooming'], ['flowers']],
-              acceptedAnswers: ['I saw blooming flowers.', 'I saw opening flowers.'],
+              acceptedAnswers: ['I saw blooming flowers.', 'I saw opening flowers.', 'I saw blooming a flower.'],
               modelAnswer: 'I saw blooming flowers.',
               grammarTokens: ['blooming', 'opening'],
               vocabTokens: ['saw', 'flowers'],
@@ -2156,7 +2145,7 @@
               context: '분리배출 안내 기사에서 병 수거를 말해.',
               korean: '유리병들은 매주 재활용된다.',
               hintGroups: [['Glass bottles', 'are recycled'], ['every week']],
-              acceptedAnswers: ['Glass bottles are recycled every week.'],
+              acceptedAnswers: ['Glass bottles are recycled every week.', 'Glass bottles are recycled every week.'],
               modelAnswer: 'Glass bottles are recycled every week.',
               grammarTokens: ['are', 'recycled'],
               vocabTokens: ['glass', 'bottles', 'every', 'week'],
@@ -4002,7 +3991,7 @@
           <span class="text-xs font-extrabold px-3 py-1 rounded-full bg-purple-100 text-purple-800">
             STEP 3 · 배열 문제 (${oIdx + 1} / ${orderings.length}) · 난이도 ${gameState.difficulty}
           </span>
-          <span class="text-xs font-bold text-amber-700">정답 시 +${getXpPerQuestion() + 3} XP</span>
+          <span class="text-xs font-bold text-amber-700">정답 시 +${getXpPerQuestion() + 5} XP</span>
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
@@ -4174,6 +4163,7 @@
 
     function clearStep3Tiles(oIdx) {
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
       if (st.isCorrect) return;
@@ -4185,6 +4175,7 @@
 
     function placeStep3Tile(oIdx, sIdx) {
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
       if (st.isCorrect || st.placed.includes(sIdx)) return;
@@ -4196,10 +4187,27 @@
 
     function removeStep3Tile(oIdx, pos) {
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
       if (st.isCorrect || pos < 0 || pos >= st.placed.length) return;
       st.placed.splice(pos, 1);
+      st.checked = false;
+      saveGameState();
+      renderStep3();
+    }
+
+    function moveStep3Tile(oIdx, pos, delta) {
+      const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
+      const item = topic.step3[gameState.difficulty][oIdx];
+      const st = getOrCreateStep3State(oIdx, item);
+      if (st.isCorrect) return;
+      const targetPos = pos + delta;
+      if (pos < 0 || pos >= st.placed.length || targetPos < 0 || targetPos >= st.placed.length) return;
+      const temp = st.placed[pos];
+      st.placed[pos] = st.placed[targetPos];
+      st.placed[targetPos] = temp;
       st.checked = false;
       saveGameState();
       renderStep3();
@@ -4271,6 +4279,7 @@
 
     function insertOrMoveStep3TileAt(oIdx, payload, insertAtPos) {
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
       if (st.isCorrect || !payload || payload.oIdx !== oIdx) return;
@@ -4310,6 +4319,7 @@
       step3DragPayload = null;
       clearStep3DragVisuals();
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
       insertOrMoveStep3TileAt(oIdx, payload, st.placed.length);
@@ -4369,6 +4379,7 @@
       if (!payload.overZone && payload.hoverPos === null) return;
 
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
       const insertPos = payload.hoverPos !== null ? payload.hoverPos : st.placed.length;
@@ -4378,6 +4389,7 @@
 
     function checkStep3Answer(oIdx) {
       const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
       const item = topic.step3[gameState.difficulty][oIdx];
       const st = getOrCreateStep3State(oIdx, item);
 
@@ -4523,26 +4535,31 @@
       }
 
       const hintPhrases = Array.isArray(q4.hintGroups) ? q4.hintGroups.flat() : [];
-      const fullModelTokens = tokenizeLowerWords(q4.modelAnswer);
-      const gramSet = new Set(normalizedGrammarTokens);
-      const contentTokens = fullModelTokens.filter((t) => !['a', 'an', 'the', 'to'].includes(t));
-      // 핵심 문법 단어와 어순이 맞으면, 문법과 무관한 내용어(명사·형용사 등)는 1개까지 다른 표현을 허용
-      const allowedMiss = contentTokens.length >= 5 ? 1 : 0;
-      const missingContent = contentTokens.filter((ct) => !userTokens.includes(ct) && !gramSet.has(ct));
-      if (missingContent.length > allowedMiss) return { passed: false, reason: 'incomplete' };
-      // 관사(a/an/the)와 to는 빠뜨리지 않아야 함(내용어 교체 허용과 별개)
-      const missingFunction = fullModelTokens.filter((t) => ['a', 'an', 'the', 'to'].includes(t) && !userTokens.includes(t));
-      if (missingFunction.length > 0) return { passed: false, reason: 'incomplete' };
-
-      const phraseFail = hintPhrases.filter((phrase) => {
+      const phraseOrderOk = hintPhrases.every((phrase) => {
         const pTokens = tokenizeLowerWords(phrase);
-        return pTokens.length >= 2 && !hasOrderedSubsequence(userTokens, pTokens);
-      }).length;
-      if (phraseFail > allowedMiss) return { passed: false, reason: 'word-order' };
+        if (pTokens.length < 2) return true;
+        return hasOrderedSubsequence(userTokens, pTokens);
+      });
+      if (!phraseOrderOk) {
+        return { passed: false, reason: 'word-order' };
+      }
 
-      const presentContent = contentTokens.filter((ct) => userTokens.includes(ct));
-      if (!hasOrderedSubsequence(userTokens, presentContent)) return { passed: false, reason: 'word-order' };
-      if (userTokens.length >= Math.max(2, fullModelTokens.length - 1)) return { passed: true, reason: 'structural-match' };
+      const fullModelTokens = tokenizeLowerWords(q4.modelAnswer);
+      const contentTokens = fullModelTokens.filter((t) => !['a', 'an', 'the', 'to'].includes(t));
+      const minNeeded = Math.max(2, Math.ceil(fullModelTokens.length * 0.85));
+      const matchedModelCount = fullModelTokens.filter((mt) => userTokens.includes(mt)).length;
+      const matchedContentCount = contentTokens.filter((ct) => userTokens.includes(ct)).length;
+      const orderAligned = hasOrderedSubsequence(userTokens, contentTokens);
+
+      if (
+        matchedModelCount >= minNeeded &&
+        matchedContentCount >= Math.max(2, Math.ceil(contentTokens.length * 0.85)) &&
+        orderAligned &&
+        userTokens.length >= Math.max(2, fullModelTokens.length - 1)
+      ) {
+        return { passed: true, reason: 'structural-match' };
+      }
+
       return { passed: false, reason: 'incomplete' };
     }
 
@@ -4573,8 +4590,6 @@
     }
 
     function buildArticleFeedback(q4, userText, passed) {
-      if (passed) return '';
-
       const modelWords = tokenizeLowerWords(q4.modelAnswer);
       const userWords = tokenizeLowerWords(userText);
 
@@ -4604,7 +4619,11 @@
         return '처음 나오는 셀 수 있는 단수 명사 앞에는 a/an을 쓰는지 확인해 보세요.';
       }
 
-      return '관사(a/an/the) 사용이 알맞은지 다시 한 번 확인해 보세요.';
+      if (!passed) {
+        return '관사(a/an/the) 사용이 알맞은지 다시 한 번 확인해 보세요.';
+      }
+
+      return '';
     }
 
     function buildNuanceAndCollocationFeedback(q4, userText) {
@@ -4669,7 +4688,7 @@
         }
       }
 
-      if (isHighDiff && !passed) {
+      if (isHighDiff) {
         const articleNote = buildArticleFeedback(q4, userText, passed);
         if (articleNote) {
           grammarDetail = `${grammarDetail} ${articleNote}`.trim();
@@ -4723,7 +4742,7 @@
               wIdx === 0 ? 'bg-indigo-100 text-indigo-800' : 'bg-cyan-100 text-cyan-800'
             }">${q4.modeTag}</span>
           </div>
-          <span class="text-xs font-bold text-amber-700">채점 정답 시 +${getXpPerQuestion() + 5} XP</span>
+          <span class="text-xs font-bold text-amber-700">채점 정답 시 +${getXpPerQuestion() + 15} XP</span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -4860,9 +4879,9 @@
                   재도전
                 </button>`
               : ''}
-            ${wIdx < writingList.length - 1
-              ? `<button type="button" onclick="selectStep4Question(${wIdx + 1})" class="game-btn px-5 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-sm">
-                  영작 ${wIdx + 2} (10대 시사) →
+            ${wIdx === 0
+              ? `<button type="button" onclick="selectStep4Question(1)" class="game-btn px-5 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-sm">
+                  영작 2 (10대 시사) →
                 </button>`
               : `<button type="button" onclick="completeTopicQuest()" class="game-btn px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md">
                   퀘스트 완료 🏆
@@ -5307,7 +5326,7 @@
       if (passed) {
         removeFromReviewQueue(item.id);
         syncTopicProgressWithReviewClear(item);
-        awardXp(3, '오답 복습 클리어', `review-clear:${item.id}`);
+        awardXp(3, '오답 복습 클리어');
         updateHud();
         reviewFeedback = {
           ok: true,
