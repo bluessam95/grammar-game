@@ -240,6 +240,27 @@
     .sidebar-scroll::-webkit-scrollbar-thumb:hover {
       background: #94a3b8;
     }
+
+    /* 단계 하단 통합 이동 바: 화면 아래에 고정되어 피드백이 길어도 항상 보입니다 */
+    .step-action-bar {
+      position: sticky;
+      bottom: 0.5rem;
+      z-index: 25;
+      padding: 0.7rem 0.85rem;
+      background: rgba(255, 255, 255, 0.97);
+      border: 1px solid #e2e8f0;
+      border-radius: 1rem;
+      box-shadow: 0 -4px 18px rgba(15, 23, 42, 0.12);
+      backdrop-filter: blur(6px);
+    }
+    .step-action-bar .kbd-hint {
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .feedback-anchor { scroll-margin-bottom: 8rem; }
+    #stage-view { scroll-margin-top: 90px; }
+    .progress-chip { cursor: default; user-select: none; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
@@ -3226,6 +3247,77 @@
       { id: 'high-diff', name: '상급 챌린저', icon: '🔥', desc: '난이도 [상]에 도전했습니다.' }
     ];
 
+    // =========================================================================
+    // 연습문제(STEP 2) 정답 위치 고르게 분산
+    // - 원본 데이터는 정답이 거의 모두 1번(answer: 0)이어서, 로드 시 보기 순서를 결정적으로 재배치합니다.
+    // - 문항별 정답 위치를 4개 한 묶음(0~3)씩 섞어 배정하므로 1~4번이 거의 같은 횟수로 나오고,
+    //   같은 번호가 3번 연속 나오지 않습니다. (새로고침해도 항상 같은 배치)
+    // - q._perm[새 위치] = 원래 위치. 이전에 저장된 학생 답안 번호를 새 배치로 옮기는 데 사용합니다.
+    // =========================================================================
+    const STEP2_LAYOUT_VERSION = 2;
+    (function rebalanceStep2Answers() {
+      const rng = createSeededRng('step2-answer-balance-v2');
+      let bag = [];
+      let last = -1;
+      let streak = 0;
+      const nextTarget = () => {
+        if (bag.length === 0) {
+          bag = [0, 1, 2, 3];
+          for (let i = bag.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            [bag[i], bag[j]] = [bag[j], bag[i]];
+          }
+        }
+        let idx = bag.length - 1;
+        // 같은 번호가 3번 연속 나오지 않도록 보정
+        if (streak >= 2 && bag[idx] === last) {
+          const alt = bag.findIndex((v) => v !== last);
+          if (alt >= 0) idx = alt;
+        }
+        const t = bag.splice(idx, 1)[0];
+        streak = t === last ? streak + 1 : 1;
+        last = t;
+        return t;
+      };
+
+      GRAMMAR_15_TOPICS.forEach((topic) => {
+        ['하', '중', '상'].forEach((diff) => {
+          (topic.step2[diff] || []).forEach((q) => {
+            if (q._perm || !Array.isArray(q.options)) return;
+            const n = q.options.length;
+            const target = Math.min(nextTarget(), n - 1);
+            const oldAns = q.answer;
+            const others = [];
+            for (let i = 0; i < n; i++) if (i !== oldAns) others.push(i);
+            const perm = [];
+            let k = 0;
+            for (let pos = 0; pos < n; pos++) perm.push(pos === target ? oldAns : others[k++]);
+            q.options = perm.map((oldIdx) => q.options[oldIdx]);
+            q.answer = target;
+            q._perm = perm;
+          });
+        });
+      });
+    })();
+
+    // 이전 버전(정답이 항상 1번이던 배치)에서 저장된 학생 답안의 보기 번호를 새 배치로 변환
+    function migrateStep2Layout(gs) {
+      if (!gs || gs.step2Layout === STEP2_LAYOUT_VERSION) return;
+      Object.entries(gs.topicProgress || {}).forEach(([tid, tp]) => {
+        const topic = GRAMMAR_15_TOPICS.find((t) => t.id === tid);
+        if (!topic || !tp || !tp.step2Answers) return;
+        Object.entries(tp.step2Answers).forEach(([key, st]) => {
+          const m = key.match(/^(하|중|상)-(\d+)$/);
+          if (!m || !st) return;
+          const q = topic.step2[m[1]] && topic.step2[m[1]][Number(m[2])];
+          if (!q || !q._perm || typeof st.selected !== 'number') return;
+          const ni = q._perm.indexOf(st.selected);
+          if (ni >= 0) st.selected = ni;
+        });
+      });
+      gs.step2Layout = STEP2_LAYOUT_VERSION;
+    }
+
     // 15개 문법 × 3난이도 완주 흐름에 맞춰 한 주제만 풀어도 최고 랭크에 조기 도달하지 않도록 균형 조정
     function getRankByXp(xp) {
       if (xp >= 900) return '문법 그랜드마스터';
@@ -3267,6 +3359,7 @@
       difficulty: '하',
       activeTopicId: GRAMMAR_15_TOPICS[0].id,
       scrambleSeed: 1,
+      step2Layout: STEP2_LAYOUT_VERSION,
       xp: 0,
       streak: 0,
       maxStreak: 0,
@@ -3279,6 +3372,7 @@
     };
 
     let gameState = loadSavedState();
+    migrateStep2Layout(gameState);
 
     function loadSavedState() {
       try {
@@ -3294,6 +3388,8 @@
           ...structuredClone(defaultState),
           ...parsed,
           activeTopicId: activeId,
+          // 저장된 배치 버전이 없으면 이전 배치(1)로 간주해 답안 번호를 변환
+          step2Layout: typeof parsed.step2Layout === 'number' ? parsed.step2Layout : 1,
           badges: Array.isArray(parsed.badges) ? parsed.badges : [],
           awardedRewards: parsed.awardedRewards && typeof parsed.awardedRewards === 'object' ? parsed.awardedRewards : {},
           reviewQueue: Array.isArray(parsed.reviewQueue) ? parsed.reviewQueue : [],
@@ -3680,6 +3776,7 @@
       renderSidebarTopics();
       renderActiveTopicBanner();
       renderCurrentStep();
+      scrollStageToTop();
     }
 
     function renderCurrentStep() {
@@ -3771,6 +3868,34 @@
       return `${gameState.difficulty}-${qIdx}`;
     }
 
+    // ---------- 단계 하단 통합 이동 바 / 스크롤 보조 ----------
+    function renderActionBar({ hint, backLabel, backAction, secondaryHtml = '', primaryLabel, primaryAction, primaryClass = 'bg-indigo-600 hover:bg-indigo-700' }) {
+      return `
+        <div class="step-action-bar">
+          ${hint ? `<div class="kbd-hint mb-1.5">⌨️ ${hint}</div>` : ''}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onclick="${backAction}" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold">${backLabel}</button>
+            <div class="flex flex-wrap items-center gap-2">
+              ${secondaryHtml}
+              <button id="primary-action-btn" type="button" onclick="${primaryAction}" class="game-btn px-5 py-3 rounded-xl text-white font-bold text-sm shadow-md ${primaryClass}">${primaryLabel}</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function scrollStageToTop() {
+      const el = document.getElementById('stage-view');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function scrollFeedbackIntoView() {
+      requestAnimationFrame(() => {
+        const el = document.querySelector('.step-panel:not(.hidden) .feedback-anchor:not(.hidden)');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+
     function renderStep2() {
       const topic = getActiveTopic();
       const tp = getTopicProgress(topic.id);
@@ -3802,9 +3927,9 @@
             if (isCurr) cls += ' ring-2 ring-blue-500';
 
             return `
-              <button type="button" onclick="selectStep2Question(${idx})" class="px-3 py-1 rounded-xl border text-xs font-extrabold transition ${cls}">
+              <span class="progress-chip px-3 py-1 rounded-xl border text-xs font-extrabold ${cls}">
                 연습 ${idx + 1} ${st ? (st.isCorrect ? '✓' : '✕') : ''}
-              </button>
+              </span>
             `;
           }).join('')}
         </div>
@@ -3849,7 +3974,7 @@
           }).join('')}
         </div>
 
-        <div class="${isAnswered ? '' : 'hidden'} p-4 rounded-2xl border ${
+        <div class="feedback-anchor ${isAnswered ? '' : 'hidden'} p-4 rounded-2xl border ${
           ansState && ansState.isCorrect
             ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
             : 'bg-rose-50 border-rose-200 text-rose-950'
@@ -3862,29 +3987,20 @@
                 </button>`
               : ''}
           </div>
+          ${ansState && !ansState.isCorrect
+            ? `<p class="text-xs sm:text-sm font-extrabold">❌ 틀린 이유: 내가 고른 ${ansState.selected + 1}번 “${qData.options[ansState.selected]}”은(는) 정답이 아니에요. 정답은 ${qData.answer + 1}번 “${qData.options[qData.answer]}”입니다.</p>`
+            : ''}
           <p class="text-xs sm:text-sm leading-relaxed">${qData.explanation}</p>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <button
-            type="button"
-            onclick="${qIdx > 0 ? `selectStep2Question(${qIdx - 1})` : 'jumpToStep(1)'}"
-            class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold"
-          >
-            ${qIdx > 0 ? '← 이전 연습 문제' : '← 설명으로'}
-          </button>
-
-          <div class="flex items-center gap-2">
-            ${qIdx < questions.length - 1
-              ? `<button type="button" onclick="selectStep2Question(${qIdx + 1})" class="game-btn px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">
-                  다음 문제 (${qIdx + 2}/5) →
-                </button>`
-              : ''}
-            <button type="button" onclick="jumpToStep(3)" class="game-btn px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md">
-              배열 문제(3문항)로 →
-            </button>
-          </div>
-        </div>
+        ${renderActionBar({
+          hint: isAnswered ? 'Enter: 다음으로 이동' : '숫자키 1~4: 보기 선택',
+          backLabel: qIdx > 0 ? '← 이전 연습 문제' : '← 설명으로',
+          backAction: qIdx > 0 ? `selectStep2Question(${qIdx - 1})` : 'jumpToStep(1)',
+          primaryLabel: qIdx < questions.length - 1 ? `다음 문제 (${qIdx + 2}/${questions.length}) →` : `배열 문제(3문항)로 →`,
+          primaryAction: qIdx < questions.length - 1 ? `selectStep2Question(${qIdx + 1})` : 'jumpToStep(3)',
+          primaryClass: qIdx < questions.length - 1 ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-blue-600 hover:bg-blue-700'
+        })}
       `;
     }
 
@@ -3893,6 +4009,7 @@
       tp.step2Index = idx;
       saveGameState();
       renderStep2();
+      scrollStageToTop();
     }
 
     function retryStep2Question(qIdx) {
@@ -3946,6 +4063,7 @@
       renderSidebarTopics();
       renderActiveTopicBanner();
       renderStep2();
+      scrollFeedbackIntoView();
     }
 
     function getOrCreateStep3State(oIdx, orderingItem) {
@@ -4004,9 +4122,9 @@
             if (isCurr) cls += ' ring-2 ring-blue-500';
 
             return `
-              <button type="button" onclick="selectStep3Question(${idx})" class="px-3 py-1 rounded-xl border text-xs font-extrabold transition ${cls}">
+              <span class="progress-chip px-3 py-1 rounded-xl border text-xs font-extrabold ${cls}">
                 배열 ${idx + 1} ${oSt && oSt.isCorrect ? '✓' : ''}
-              </button>
+              </span>
             `;
           }).join('')}
         </div>
@@ -4098,40 +4216,40 @@
           </div>
         </div>
 
-        <div class="${st.checked ? '' : 'hidden'} p-4 rounded-2xl border ${
+        <div class="feedback-anchor ${st.checked ? '' : 'hidden'} p-4 rounded-2xl border ${
           st.isCorrect
             ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
             : 'bg-amber-50 border-amber-200 text-amber-950'
         } space-y-1">
           <div class="font-extrabold text-sm">${st.isCorrect ? '🎊 정답 배열 완성!' : '🔍 순서를 다시 맞춰 보세요!'}</div>
+          ${!st.isCorrect ? `<p class="text-xs sm:text-sm font-extrabold">❌ 틀린 이유: ${buildStep3Reason(item, st)}</p>` : ''}
           <p class="text-xs sm:text-sm leading-relaxed">${item.explanation}</p>
           ${!st.isCorrect ? `<p class="text-xs font-bold pt-1">정답: ${item.answer.join(' ')}</p>` : ''}
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <button
-            type="button"
-            onclick="${oIdx > 0 ? `selectStep3Question(${oIdx - 1})` : 'jumpToStep(2)'}"
-            class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold"
-          >
-            ${oIdx > 0 ? '← 이전 배열 문제' : '← 연습 문제로'}
-          </button>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="checkStep3Answer(${oIdx})" class="game-btn px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">
-              배열 정답 확인
-            </button>
-            ${oIdx < orderings.length - 1
-              ? `<button type="button" onclick="selectStep3Question(${oIdx + 1})" class="game-btn px-5 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm">
-                  다음 배열 (${oIdx + 2}/3) →
-                </button>`
-              : ''}
-            <button type="button" onclick="jumpToStep(4)" class="game-btn px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md">
-              영작하기(2문항)로 →
-            </button>
-          </div>
-        </div>
+        ${renderActionBar({
+          hint: st.checked ? 'Enter: 다음으로 이동 (단어를 바꾸면 다시 확인할 수 있어요)' : 'Enter: 배열 정답 확인',
+          backLabel: oIdx > 0 ? '← 이전 배열 문제' : '← 연습 문제로',
+          backAction: oIdx > 0 ? `selectStep3Question(${oIdx - 1})` : 'jumpToStep(2)',
+          primaryLabel: !st.checked
+            ? '배열 정답 확인'
+            : (oIdx < orderings.length - 1 ? `다음 배열 (${oIdx + 2}/${orderings.length}) →` : '영작하기(2문항)로 →'),
+          primaryAction: !st.checked
+            ? `checkStep3Answer(${oIdx})`
+            : (oIdx < orderings.length - 1 ? `selectStep3Question(${oIdx + 1})` : 'jumpToStep(4)'),
+          primaryClass: !st.checked ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-purple-600 hover:bg-purple-700'
+        })}
       `;
+    }
+
+    function buildStep3Reason(item, st) {
+      const cand = st.placed.map((sIdx) => st.tiles[sIdx].word);
+      const ans = item.answer;
+      for (let i = 0; i < Math.min(cand.length, ans.length); i++) {
+        if (cand[i] !== ans[i]) return `${i + 1}번째 자리부터 어순이 달라요. “${cand[i]}” 대신 “${ans[i]}”이(가) 와야 합니다.`;
+      }
+      if (cand.length < ans.length) return `아직 ${ans.length - cand.length}개의 단어가 남아 있어요. 모든 단어를 사용해야 합니다.`;
+      return '단어 순서를 다시 확인해 보세요.';
     }
 
     function selectStep3Question(idx) {
@@ -4139,6 +4257,7 @@
       tp.step3Index = idx;
       saveGameState();
       renderStep3();
+      scrollStageToTop();
     }
 
     function rescrambleStep3(oIdx) {
@@ -4441,6 +4560,7 @@
       renderSidebarTopics();
       renderActiveTopicBanner();
       renderStep3();
+      scrollFeedbackIntoView();
     }
 
     function normalizeSentence(str) {
@@ -4467,7 +4587,21 @@
         .replace(/\bhe's\b/g, 'he is')
         .replace(/\bshe's\b/g, 'she is')
         .replace(/\bit's\b/g, 'it is')
-        .replace(/\bthey're\b/g, 'they are');
+        .replace(/\bthey're\b/g, 'they are')
+        .replace(/\bwe're\b/g, 'we are')
+        .replace(/\byou're\b/g, 'you are')
+        .replace(/\b(i|you|we|they)'ve\b/g, '$1 have')
+        .replace(/\b(he|she|it|we|you|they|that|there)'ll\b/g, '$1 will')
+        .replace(/\bthere's\b/g, 'there is')
+        .replace(/\bthat's\b/g, 'that is')
+        .replace(/\bwhat's\b/g, 'what is')
+        .replace(/\bwho's\b/g, 'who is')
+        .replace(/\blet's\b/g, 'let us')
+        .replace(/\bhasn't\b/g, 'has not')
+        .replace(/\bhaven't\b/g, 'have not')
+        .replace(/\bhadn't\b/g, 'had not')
+        .replace(/\bcouldn't\b/g, 'could not')
+        .replace(/\bmustn't\b/g, 'must not');
 
       s = s
         .replace(/,/g, ' ')
@@ -4505,74 +4639,453 @@
       return true;
     }
 
-    function evaluateWritingAnswer(q4, rawText) {
+    // =========================================================================
+    // 영작 채점 보강
+    //  1) 유의어 인정: 공통 유의어표 + 문항별 유의어표(WRITING_LOCAL_SYN)
+    //  2) 부사절(·분사구문·시간 부사구)은 주절 앞/뒤 어느 쪽이든 인정
+    //  3) 오답일 때 "틀린 이유"를 짧게 안내(detail)
+    // =========================================================================
+    const NUMBER_CANON = {
+      zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+      eleven: '11', twelve: '12', thirteen: '13', fourteen: '14', fifteen: '15', sixteen: '16', seventeen: '17', eighteen: '18', nineteen: '19', twenty: '20',
+      first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th', sixth: '6th', seventh: '7th', eighth: '8th', ninth: '9th', tenth: '10th'
+    };
+
+    // 각 줄의 첫 단어가 대표형이고, 나머지는 같은 뜻으로 인정(명사·형용사·부사는 활용형을 직접 적음)
+    const GLOBAL_SYN_ROWS = [
+      ['kid', 'child'], ['kids', 'children'], ['teen', 'teenager'], ['teens', 'teenagers'],
+      ['student', 'pupil'], ['students', 'pupils'],
+      ['movie', 'film'], ['movies', 'films'],
+      ['photo', 'picture', 'photograph'], ['photos', 'pictures', 'photographs'],
+      ['trash', 'garbage', 'rubbish'],
+      ['bike', 'bicycle'], ['bikes', 'bicycles'], ['tv', 'television'], ['earth', 'planet'],
+      ['neighbor', 'neighbour'], ['neighbors', 'neighbours'], ['favorite', 'favourite'],
+      ['mom', 'mother', 'mum', 'mommy'], ['dad', 'father', 'daddy'],
+      ['car', 'automobile'], ['math', 'mathematics', 'maths'],
+      ['gift', 'present'], ['gifts', 'presents'],
+      ['big', 'large'], ['bigger', 'larger'], ['biggest', 'largest'],
+      ['quick', 'fast', 'rapid', 'quickly', 'rapidly'], ['quicker', 'faster'], ['quickest', 'fastest'],
+      ['happy', 'glad'], ['angry', 'mad'], ['rich', 'wealthy'], ['honest', 'truthful'],
+      ['exciting', 'thrilling'], ['scary', 'frightening', 'terrifying'],
+      ['important', 'significant'], ['valuable', 'worthwhile'], ['short', 'brief'],
+      ['strong', 'sturdy', 'tough'], ['stronger', 'sturdier', 'tougher'],
+      ['safe', 'secure'], ['every', 'each'], ['though', 'although'],
+      ['everyday', 'daily']
+    ];
+    // 동사 유의어: 기본형을 적으면 -s / 과거형 / -ing 형태를 자동으로 같은 칸끼리 짝지어 줌
+    const GLOBAL_SYN_VERBS = [
+      ['buy', 'purchase'], ['begin', 'start'], ['help', 'assist'], ['use', 'utilize'],
+      ['build', 'construct'], ['change', 'alter'], ['save', 'conserve'], ['live', 'reside'],
+      ['collect', 'gather'], ['delete', 'remove', 'erase'], ['reduce', 'decrease', 'lessen'],
+      ['protect', 'safeguard'], ['choose', 'select']
+    ];
+    const GLOBAL_PHRASE_RULES = [
+      [/\b(?:a lot of|lots of|plenty of)\b/g, 'many'],
+      [/\ba lot\b/g, 'much'],
+      [/\b(?:am|is|are) going to (?!the\b|a\b|an\b|my\b|your\b|school\b|bed\b|work\b|church\b|\d)/g, 'will '],
+      [/\bought to\b/g, 'should'],
+      [/\b(?:am|is|are) able to\b/g, 'can'],
+      [/\b(?:take|takes|took|taking|have|has|had|having|get|gets|got|getting) (?:a|some) rest\b/g, 'get some rest'],
+      [/\bcoffee shops\b/g, 'cafes'],
+      [/\bcoffee shop\b/g, 'cafe'],
+      [/\byoung people\b/g, 'teens'],
+      [/\bon (monday|tuesday|wednesday|thursday|friday|saturday|sunday)s\b/g, 'every $1'],
+      [/\b(?:weekly|once a week)\b/g, 'every week'],
+      [/\bmonthly\b/g, 'every month'],
+      [/\b(?:yearly|annually)\b/g, 'every year'],
+      [/\bon a regular basis\b/g, 'regularly'],
+      [/\beven though\b/g, 'though'],
+      [/\bpicked up\b/g, 'collected'], [/\bpicking up\b/g, 'collecting'], [/\bpicks up\b/g, 'collects'], [/\bpick up\b/g, 'collect']
+    ];
+
+    // 문항별 유의어: rows(명사·형용사 등), verbs(동사 묶음), phrases(구 단위 치환), models(추가 정답 문장)
+    const WRITING_LOCAL_SYN = {
+      't1-w-하-1': { rows: [['school', 'class']] },
+      't1-w-중-2': { rows: [['web', 'online']], phrases: [[/\bwebnovels\b/g, 'web novels'], [/\bwebnovel\b/g, 'web novel'], [/\bevery morning\b/g, 'in the morning'], [/\bin the mornings\b/g, 'in the morning']] },
+      't1-w-상-1': { phrases: [[/\bclean up\b/g, 'clean'], [/\btidy up\b/g, 'clean']] },
+      't1-w-상-2': { rows: [['study', 'studying', 'studies']], phrases: [[/\bto study\b/g, 'for study']] },
+      't2-w-하-2': { rows: [['area', 'space', 'zone', 'place', 'spot'], ['at', 'in']], phrases: [[/\bresting\b/g, 'rest'], [/\blounge\b/g, 'rest area']] },
+      't2-w-중-1': { phrases: [[/\b(?:close to|around) here\b/g, 'near here'], [/\bnearby\b/g, 'near here']] },
+      't2-w-중-2': { rows: [['lanes', 'paths', 'roads', 'routes'], ['around', 'throughout', 'in']] },
+      't2-w-상-2': { rows: [['youth', 'teen', 'teenage', 'young']] },
+      't3-w-중-1': { verbs: [['make', 'create', 'build', 'produce']] },
+      't3-w-상-1': { rows: [['because', 'since']], phrases: [[/\blate to school\b/g, 'late for school']] },
+      't3-w-상-2': { verbs: [['delete', 'remove', 'uninstall', 'erase']], rows: [['app', 'application'], ['apps', 'applications'], ['survey', 'poll', 'questionnaire']] },
+      't4-w-중-2': { phrases: [[/\bcutting down on\b/g, 'reducing'], [/\bcut down on\b/g, 'reduce']], rows: [['use', 'usage']] },
+      't4-w-상-2': { rows: [['earlier', 'sooner']], phrases: [[/\bsingle use cups\b/g, 'disposable cups'], [/\bthrowaway cups\b/g, 'disposable cups']] },
+      't5-w-하-1': { verbs: [['see', 'watch']], rows: [['scary', 'horror', 'spooky']] },
+      't5-w-하-2': { verbs: [['take', 'ride']] },
+      't5-w-중-1': { phrases: [[/\bwork(?:ing)? out\b/g, m => (/ing/.test(m) ? 'exercising' : 'exercise')]], rows: [['regularly', 'often']] },
+      't5-w-중-2': { verbs: [['decide', 'choose']], rows: [['which', 'what']] },
+      't5-w-상-1': { rows: [['important', 'essential', 'vital', 'crucial', 'necessary'], ['swim', 'swimming']] },
+      't5-w-상-2': { rows: [['seniors', 'elders', 'elderly'], ['local', 'neighborhood']], phrases: [[/\bsenior citizens\b/g, 'seniors'], [/\bolder (?:people|adults)\b/g, 'seniors'], [/\belderly people\b/g, 'seniors'], [/\bold people\b/g, 'seniors']] },
+      't6-w-하-2': { rows: [['good', 'beneficial', 'great']], phrases: [[/\bevery morning\b/g, 'in the morning']] },
+      't6-w-중-2': { verbs: [['build', 'develop', 'improve', 'increase', 'expand', 'boost', 'strengthen']] },
+      't6-w-상-1': { verbs: [['help', 'protect', 'save']] },
+      't6-w-상-2': {
+        verbs: [['improve', 'boost', 'increase', 'enhance', 'raise', 'sharpen']],
+        rows: [['focus', 'concentration'], ['notifications', 'alerts', 'notices']],
+        phrases: [[/\bswitching off\b/g, 'turning off'], [/\b(?:while|when|during) (?:you |we |they |students |people )?(?:studying|study|their studies)\b/g, 'during study']]
+      },
+      't7-w-하-1': { phrases: [[/^watch /g, 'look at ']] },
+      't7-w-하-2': { rows: [['blooming', 'blossoming', 'flowering'], ['flowers', 'blossoms']], verbs: [['see', 'watch', 'notice']] },
+      't7-w-중-1': { rows: [['cap', 'hat']] },
+      't7-w-중-2': { rows: [['along', 'on', 'at', 'by']] },
+      't7-w-상-2': { rows: [['climate', 'environmental', 'environment', 'eco']] },
+      't8-w-하-1': { verbs: [['let', 'allow'], ['have', 'keep', 'own', 'raise']] },
+      't8-w-하-2': { models: ['Students gave gifts to neighbors.', 'Students gave gifts to their neighbors.'] },
+      't8-w-중-2': { rows: [['told', 'advised']], phrases: [[/\byounger students\b/g, 'juniors'], [/\bjunior students\b/g, 'juniors']] },
+      't8-w-상-1': { rows: [['come', 'walk']], phrases: [[/\benter\b/g, 'come into']] },
+      't8-w-상-2': { verbs: [['watch', 'see', 'observe']], rows: [['move', 'moving']] },
+      't9-w-하-1': { verbs: [['design', 'make', 'create']] },
+      't9-w-하-2': { rows: [['drawn', 'painted', 'made', 'created']] },
+      't9-w-중-1': { phrases: [[/\ba decade ago\b/g, '10 years ago']] },
+      't9-w-상-1': { phrases: [[/\bwill take place\b/g, 'will be held']] },
+      't9-w-상-2': { rows: [['information', 'info', 'data'], ['protected', 'safeguarded', 'secured'], ['personal', 'private']], phrases: [[/\bon the (?:internet|web)\b/g, 'online'], [/\bwhile online\b/g, 'online']] },
+      't10-w-하-1': { rows: [['smaller', 'shorter']] },
+      't10-w-중-2': { phrases: [[/\bcomics\b/g, 'comic books']] },
+      't10-w-상-1': { rows: [['our', 'my'], ['in', 'at']] },
+      't10-w-상-2': { rows: [['eco', 'environmentally', 'environment', 'green'], ['much', 'far']], phrases: [[/\bmore durable\b/g, 'stronger']] },
+      't11-w-하-1': { rows: [['who', 'that']] },
+      't11-w-하-2': { rows: [['who', 'that']], verbs: [['host', 'run', 'present']], phrases: [[/\b(?:2nd|second) grade\b/g, '8th grade'], [/\bsecond year\b/g, '8th grade']] },
+      't11-w-중-2': { rows: [['that', 'which'], ['device', 'gadget', 'machine']], verbs: [['make', 'create', 'build', 'invent', 'develop']] },
+      't11-w-상-1': { rows: [['writer', 'author']] },
+      't11-w-상-2': { rows: [['that', 'which'], ['app', 'application', 'program']], verbs: [['make', 'create', 'build', 'develop']] },
+      't12-w-하-1': { phrases: [[/\bfor the first time\b/g, 'first']] },
+      't12-w-하-2': { verbs: [['meet', 'gather']] },
+      't12-w-중-1': { rows: [['place', 'spot', 'location']] },
+      't12-w-중-2': { verbs: [['meet', 'gather']] },
+      't12-w-상-1': { rows: [['why', 'that'], ['plan', 'schedule']] },
+      't12-w-상-2': { rows: [['folk', 'traditional']] },
+      't13-w-하-1': { rows: [['sunny', 'clear', 'fine', 'nice']] },
+      't13-w-하-2': { rows: [['gym', 'auditorium', 'hall', 'gymnasium']], verbs: [['meet', 'gather']], phrases: [[/\bit is rainy\b/g, 'it rains'], [/\bit is raining\b/g, 'it rains']] },
+      't13-w-상-1': { rows: [['if', 'whether']] },
+      't14-w-하-1': { rows: [['everywhere', 'anywhere']] },
+      't14-w-하-2': { rows: [['room', 'classroom', 'space']], verbs: [['keep', 'put', 'store']] },
+      't14-w-중-1': { rows: [['free', 'spare']] },
+      't14-w-중-2': { rows: [['cleaner', 'fresher', 'purer']] },
+      't14-w-상-2': { rows: [['tools', 'equipment']] },
+      't15-w-하-1': { rows: [['that', 'who'], ['wallet', 'purse']] },
+      't15-w-하-2': { verbs: [['open', 'begin', 'start']] },
+      't15-w-중-1': { rows: [['inspired', 'motivated', 'encouraged']] },
+      't15-w-중-2': { rows: [['actions', 'behavior', 'behaviour', 'behaviors']] },
+      't15-w-상-1': { rows: [['steady', 'constant', 'consistent', 'continuous'], ['effort', 'efforts']] },
+      't15-w-상-2': { rows: [['article', 'report'], ['science', 'scientific']], models: ['It was that science article that gave the idea to us.'] }
+    };
+
+    const IRREGULAR_VERB_FORMS = {
+      buy: ['buys', 'bought', 'buying'], begin: ['begins', 'began', 'beginning'], build: ['builds', 'built', 'building'],
+      choose: ['chooses', 'chose', 'choosing'], see: ['sees', 'saw', 'seeing'], take: ['takes', 'took', 'taking'],
+      ride: ['rides', 'rode', 'riding'], let: ['lets', 'let', 'letting'], have: ['has', 'had', 'having'],
+      keep: ['keeps', 'kept', 'keeping'], make: ['makes', 'made', 'making'], give: ['gives', 'gave', 'giving'],
+      tell: ['tells', 'told', 'telling'], go: ['goes', 'went', 'going'], come: ['comes', 'came', 'coming'],
+      get: ['gets', 'got', 'getting'], run: ['runs', 'ran', 'running'], put: ['puts', 'put', 'putting'],
+      draw: ['draws', 'drew', 'drawing'], hold: ['holds', 'held', 'holding'], teach: ['teaches', 'taught', 'teaching'],
+      find: ['finds', 'found', 'finding']
+    };
+    const DOUBLE_FINAL_CONSONANT = new Set(['plan', 'stop', 'drop', 'chat', 'shop']);
+
+    function verbForms(base) {
+      if (IRREGULAR_VERB_FORMS[base]) return [base, ...IRREGULAR_VERB_FORMS[base]];
+      let s;
+      if (/(s|x|z|ch|sh)$/.test(base)) s = base + 'es';
+      else if (/[^aeiou]y$/.test(base)) s = base.slice(0, -1) + 'ies';
+      else s = base + 's';
+      let ed;
+      let ing;
+      if (/e$/.test(base)) { ed = base + 'd'; ing = base.slice(0, -1) + 'ing'; }
+      else if (/[^aeiou]y$/.test(base)) { ed = base.slice(0, -1) + 'ied'; ing = base + 'ing'; }
+      else if (DOUBLE_FINAL_CONSONANT.has(base)) { ed = base + base.slice(-1) + 'ed'; ing = base + base.slice(-1) + 'ing'; }
+      else { ed = base + 'ed'; ing = base + 'ing'; }
+      return [base, s, ed, ing];
+    }
+
+    const _canonCache = {};
+    function getCanonContext(q4) {
+      const id = (q4 && q4.id) || '__none__';
+      if (_canonCache[id]) return _canonCache[id];
+      const map = new Map();
+      const put = (from, to, override) => {
+        if (!from || from === to) return;
+        if (override || !map.has(from)) map.set(from, to);
+      };
+      const applyRows = (rows, override) => rows.forEach((row) => row.slice(1).forEach((w) => put(w, row[0], override)));
+      const verbRows = (groups) => groups.flatMap((g) => {
+        const forms = g.map(verbForms);
+        return [0, 1, 2, 3].map((slot) => forms.map((f) => f[slot]));
+      });
+      applyRows(GLOBAL_SYN_ROWS, false);
+      applyRows(verbRows(GLOBAL_SYN_VERBS), false);
+      const local = WRITING_LOCAL_SYN[id] || {};
+      if (local.rows) applyRows(local.rows, true);
+      if (local.verbs) applyRows(verbRows(local.verbs), true);
+      const ctx = { map, phrases: [...GLOBAL_PHRASE_RULES, ...(local.phrases || [])], models: local.models || [] };
+      _canonCache[id] = ctx;
+      return ctx;
+    }
+
+    // 문장 → [{o: 표면 단어, c: 유의어 대표형}] (축약형 풀기, 숫자·시각, 하이픈, 유의어 치환 반영)
+    function canonTokenPairs(str, ctx) {
+      let s = normalizeSentence(str).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      s = s.replace(/(\d{1,2})(?::\d{2})?\s*p\.?\s?m\b\.?/g, '$1 pm').replace(/(\d{1,2})(?::\d{2})?\s*a\.?\s?m\b\.?/g, '$1 am');
+      ctx.phrases.forEach(([re, rep]) => { s = s.replace(re, rep); });
+      return s
+        .replace(/[^a-z0-9'\s-]/g, ' ')
+        .replace(/-/g, ' ')
+        .split(/\s+/)
+        .map((w) => w.replace(/^'+|'+$/g, ''))
+        .filter(Boolean)
+        .map((o) => {
+          const n = NUMBER_CANON[o] || o;
+          return { o, c: ctx.map.get(n) || n };
+        });
+    }
+
+    let _writingById = null;
+    function resolveWritingItem(q) {
+      if (!q) return q;
+      if (!_writingById) {
+        _writingById = {};
+        GRAMMAR_15_TOPICS.forEach((t) => ['하', '중', '상'].forEach((d) => (t.step4[d] || []).forEach((w) => { _writingById[w.id] = w; })));
+      }
+      if (q.id && _writingById[q.id]) return _writingById[q.id];
+      if (q.topicId && q.diff && typeof q.wIdx === 'number') {
+        const t = GRAMMAR_15_TOPICS.find((x) => x.id === q.topicId);
+        const w = t && t.step4[q.diff] && t.step4[q.diff][q.wIdx];
+        if (w) return w;
+      }
+      return q;
+    }
+
+    // ---- 부사절·분사구문·시간 부사구의 위치 이동을 허용하는 모범답안 변형 만들기 ----
+    const SUBORDINATORS = ['even though', 'as soon as', 'as long as', 'so that', 'although', 'though', 'because', 'unless', 'whenever', 'while', 'before', 'after', 'until', 'till', 'since', 'once', 'whereas', 'if', 'when'];
+    const NOT_ADVERBIAL_BEFORE = new Set(['wonder', 'wonders', 'wondered', 'know', 'knows', 'knew', 'ask', 'asks', 'asked', 'see', 'sees', 'saw', 'tell', 'tells', 'told', 'check', 'checks', 'doubt', 'doubts', 'sure', 'decide', 'decides', 'decided', 'is', 'are', 'was', 'were', 'am', 'be', 'been']);
+    const NOT_PARTICIPLE = new Set(['during', 'morning', 'evening', 'something', 'nothing', 'anything', 'everything', 'thing', 'king', 'spring', 'bring', 'sing', 'ring', 'string']);
+    const TAIL_ADVERB_RE = /^(.*\S)\s+((?:yesterday|tomorrow|today|tonight|last (?:night|week|month|year|weekend)|next (?:week|month|year|weekend)|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) (?:years?|months?|weeks?|days?) ago|every (?:day|week|month|year|morning|evening|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in the (?:morning|afternoon|evening)|after school))$/i;
+
+    function subordinatorLenAt(words, i) {
+      const lw = words.map((w) => w.toLowerCase().replace(/[^a-z']/g, ''));
+      for (const sub of SUBORDINATORS) {
+        const parts = sub.split(' ');
+        if (parts.every((p, k) => lw[i + k] === p)) return parts.length;
+      }
+      return 0;
+    }
+
+    function startsAdverbial(part) {
+      const words = part.trim().split(/\s+/);
+      if (subordinatorLenAt(words, 0) > 0) return true;
+      const first = (words[0] || '').toLowerCase().replace(/[^a-z]/g, '');
+      return /^[a-z]{3,}ing$/.test(first) && !NOT_PARTICIPLE.has(first);
+    }
+
+    function swapVariants(raw) {
+      const out = [];
+      const clean = String(raw || '').trim().replace(/[.!?]+$/, '');
+      if (!clean) return out;
+
+      const commaParts = clean.split(',').map((x) => x.trim()).filter(Boolean);
+      if (commaParts.length === 2) {
+        const [A, B] = commaParts;
+        if (startsAdverbial(A) || startsAdverbial(B)) out.push({ text: `${B} ${A}.`, tag: 'clause-order' });
+      } else if (commaParts.length === 1) {
+        const words = clean.split(/\s+/);
+        for (let j = 1; j < words.length - 1; j++) {
+          const len = subordinatorLenAt(words, j);
+          if (!len) continue;
+          const prev = words[j - 1].toLowerCase().replace(/[^a-z]/g, '');
+          if (NOT_ADVERBIAL_BEFORE.has(prev)) continue;
+          out.push({ text: `${words.slice(j).join(' ')}, ${words.slice(0, j).join(' ')}.`, tag: 'clause-order' });
+          break;
+        }
+        const m = clean.match(TAIL_ADVERB_RE);
+        if (m) out.push({ text: `${m[2]}, ${m[1]}.`, tag: 'adverb-order' });
+      }
+      return out;
+    }
+
+    function buildModelVariants(src, ctx) {
+      const bases = [src.modelAnswer, ...(Array.isArray(src.acceptedAnswers) ? src.acceptedAnswers : []), ...(ctx.models || [])].filter(Boolean);
+      const seen = new Set();
+      const out = [];
+      const add = (text, tag) => {
+        const key = normalizeSentence(text);
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        out.push({ text, tag });
+      };
+      bases.forEach((b) => add(b, 'base'));
+      bases.forEach((b) => swapVariants(b).forEach((v) => add(v.text, v.tag)));
+      return out;
+    }
+
+    function longestSubsequenceHit(hay, needle) {
+      // needle의 단어가 hay 안에 같은 순서로 몇 개까지 들어 있는지(앞에서부터 탐욕적으로)
+      let h = 0;
+      let hit = 0;
+      for (const n of needle) {
+        let found = false;
+        while (h < hay.length) {
+          if (hay[h++] === n) { found = true; break; }
+        }
+        if (found) hit++;
+      }
+      return hit;
+    }
+
+    function evaluateWritingAnswer(q4in, rawText) {
       const normUser = normalizeSentence(rawText);
       if (!normUser) {
-        return { passed: false, reason: 'empty' };
+        return { passed: false, reason: 'empty', detail: '문장을 입력하지 않았어요.' };
       }
+      const q4 = resolveWritingItem(q4in);
 
       const exactMatch =
         normalizeSentence(q4.modelAnswer) === normUser ||
-        (Array.isArray(q4.acceptedAnswers) &&
-          q4.acceptedAnswers.some((acc) => normalizeSentence(acc) === normUser));
-
-      if (exactMatch) {
-        return { passed: true, reason: 'exact' };
-      }
+        (Array.isArray(q4.acceptedAnswers) && q4.acceptedAnswers.some((acc) => normalizeSentence(acc) === normUser));
+      if (exactMatch) return { passed: true, reason: 'exact' };
 
       const mistakes = detectCommonGrammarMistakes(rawText);
       if (mistakes.length > 0) {
-        return { passed: false, reason: 'grammar-mistake' };
+        return { passed: false, reason: 'grammar-mistake', detail: mistakes[0] };
       }
 
-      const userTokens = tokenizeLowerWords(rawText);
-      const requiredGrammar = Array.isArray(q4.grammarTokens) ? q4.grammarTokens : [];
-      const normalizedGrammarTokens = requiredGrammar.flatMap((g) => tokenizeLowerWords(String(g)));
+      const ctx = getCanonContext(q4);
+      const userPairs = canonTokenPairs(rawText, ctx);
+      const userTokens = userPairs.map((p) => p.c);
+      const userSet = new Set(userTokens);
+      const userKey = userTokens.join(' ');
+      const variants = buildModelVariants(q4, ctx);
 
-      const hasAllRequiredGrammar = normalizedGrammarTokens.every((gt) => userTokens.includes(gt));
-      if (!hasAllRequiredGrammar) {
-        return { passed: false, reason: 'missing-grammar' };
+      // 모범답안(또는 변형)과 유의어까지 같다면 바로 통과
+      for (const v of variants) {
+        const mt = canonTokenPairs(v.text, ctx).map((p) => p.c);
+        if (mt.join(' ') === userKey) return passResult(v.tag, userPairs, q4, ctx);
+      }
+
+      // 모범 답안이 부정문인데 부정어가 없으면 뜻이 반대가 되므로 먼저 안내
+      const NEG = ['not', 'never', 'no'];
+      const modelHasNeg = variants.some((v) => canonTokenPairs(v.text, ctx).some((p) => NEG.includes(p.c)));
+      if (modelHasNeg && !userTokens.some((t) => NEG.includes(t))) {
+        return { passed: false, reason: 'missing-negation', detail: '부정의 뜻(not)이 빠져서 문장의 뜻이 반대가 되었어요.' };
+      }
+
+      const requiredGrammar = (Array.isArray(q4.grammarTokens) ? q4.grammarTokens : [])
+        .flatMap((g) => canonTokenPairs(String(g), ctx));
+      const missingGrammar = [];
+      requiredGrammar.forEach((g) => {
+        if (!userSet.has(g.c) && !missingGrammar.includes(g.o)) missingGrammar.push(g.o);
+      });
+      if (missingGrammar.length > 0) {
+        const shown = missingGrammar.slice(0, 3).map((w) => `“${w}”`).join(', ');
+        return { passed: false, reason: 'missing-grammar', detail: `핵심 어법 표현 ${shown}이(가) 빠졌거나 다른 형태예요.` };
       }
 
       const hintPhrases = Array.isArray(q4.hintGroups) ? q4.hintGroups.flat() : [];
-      const phraseOrderOk = hintPhrases.every((phrase) => {
-        const pTokens = tokenizeLowerWords(phrase);
-        if (pTokens.length < 2) return true;
-        return hasOrderedSubsequence(userTokens, pTokens);
-      });
-      if (!phraseOrderOk) {
-        return { passed: false, reason: 'word-order' };
+      for (const phrase of hintPhrases) {
+        const pTokens = canonTokenPairs(phrase, ctx).map((p) => p.c);
+        if (pTokens.length < 2) continue;
+        // 그 표현의 단어가 모두 있는데 순서만 틀린 경우에만 어순 오류로 본다(없는 단어는 아래에서 안내)
+        if (pTokens.every((t) => userSet.has(t)) && !hasOrderedSubsequence(userTokens, pTokens)) {
+          return { passed: false, reason: 'word-order', detail: `“${phrase.replace(/[,.]/g, '').trim()}” 부분의 단어 순서를 확인해 보세요.` };
+        }
       }
 
-      const fullModelTokens = tokenizeLowerWords(q4.modelAnswer);
-      const contentTokens = fullModelTokens.filter((t) => !['a', 'an', 'the', 'to'].includes(t));
-      const minNeeded = Math.max(2, Math.ceil(fullModelTokens.length * 0.85));
-      const matchedModelCount = fullModelTokens.filter((mt) => userTokens.includes(mt)).length;
-      const matchedContentCount = contentTokens.filter((ct) => userTokens.includes(ct)).length;
-      const orderAligned = hasOrderedSubsequence(userTokens, contentTokens);
-
-      if (
-        matchedModelCount >= minNeeded &&
-        matchedContentCount >= Math.max(2, Math.ceil(contentTokens.length * 0.85)) &&
-        orderAligned &&
-        userTokens.length >= Math.max(2, fullModelTokens.length - 1)
-      ) {
-        return { passed: true, reason: 'structural-match' };
+      let best = null;
+      for (const v of variants) {
+        const modelPairs = canonTokenPairs(v.text, ctx);
+        const modelTokens = modelPairs.map((p) => p.c);
+        const contentPairs = modelPairs.filter((p) => !['a', 'an', 'the', 'to'].includes(p.c));
+        const contentTokens = contentPairs.map((p) => p.c);
+        const minNeeded = Math.max(2, Math.ceil(modelTokens.length * 0.85));
+        const matchedModelCount = modelTokens.filter((mt) => userSet.has(mt)).length;
+        const matchedContentCount = contentTokens.filter((ct) => userSet.has(ct)).length;
+        const orderAligned = hasOrderedSubsequence(userTokens, contentTokens);
+        const lengthOk = userTokens.length >= Math.max(2, modelTokens.length - 1);
+        if (
+          matchedModelCount >= minNeeded &&
+          matchedContentCount >= Math.max(2, Math.ceil(contentTokens.length * 0.85)) &&
+          orderAligned &&
+          lengthOk
+        ) {
+          return passResult(v.tag, userPairs, q4, ctx);
+        }
+        const score = matchedContentCount * 10 + longestSubsequenceHit(userTokens, contentTokens) - (v.tag === 'base' ? 0 : 0.1);
+        if (!best || score > best.score) {
+          best = { score, contentPairs, matchedContentCount, orderAligned, lengthOk };
+        }
       }
 
-      return { passed: false, reason: 'incomplete' };
+      let detail = '문장 구성이 모범 답안과 많이 달라요. 힌트 단어를 활용해 다시 써 보세요.';
+      if (best) {
+        const missing = best.contentPairs.filter((p) => !userSet.has(p.c)).map((p) => p.o);
+        const uniqMissing = [...new Set(missing)];
+        if (uniqMissing.length > 0) {
+          const shown = uniqMissing.slice(0, 3).map((w) => `“${w}”`).join(', ');
+          detail = `${shown}${uniqMissing.length > 3 ? ' 등' : ''}이(가) 빠졌거나 다른 단어로 쓰였어요.`;
+        } else if (!best.orderAligned) {
+          detail = '필요한 단어는 모두 있지만 어순이 달라요. 문장 성분(주어-동사-목적어) 순서를 확인해 보세요.';
+        } else if (!best.lengthOk) {
+          detail = '문장이 모범 답안보다 많이 짧아요. 빠뜨린 표현이 없는지 확인해 보세요.';
+        }
+      }
+      return { passed: false, reason: 'incomplete', detail };
+    }
+
+    function passResult(tag, userPairs, q4, ctx) {
+      if (tag === 'clause-order') {
+        return { passed: true, reason: 'clause-order', note: '부사절(분사구문)은 주절의 앞·뒤 어느 쪽에 와도 괜찮아서 정답으로 인정했어요.' };
+      }
+      if (tag === 'adverb-order') {
+        return { passed: true, reason: 'adverb-order', note: '시간을 나타내는 부사구는 문장 앞·뒤 어디에 와도 괜찮아서 정답으로 인정했어요.' };
+      }
+      const modelWords = new Set(canonTokenPairs(q4.modelAnswer, ctx).map((p) => p.o));
+      const swapped = userPairs.filter((p) => !modelWords.has(p.o) && !['a', 'an', 'the', 'to'].includes(p.o) && ctx.map.has(NUMBER_CANON[p.o] || p.o));
+      if (swapped.length > 0) {
+        return { passed: true, reason: 'synonym', note: `비슷한 뜻의 표현(${[...new Set(swapped.map((p) => p.o))].slice(0, 3).join(', ')})도 정답으로 인정했어요.` };
+      }
+      return { passed: true, reason: 'structural-match' };
+    }
+
+    // 동사 원형 뒤에 -s/-ed가 붙은 것처럼 보이는지(명백한 오류만 잡도록 예외 단어 제외)
+    const NOT_INFLECTED_WORDS = new Set(['always', 'sometimes', 'perhaps', 'besides', 'bring', 'sing', 'swing', 'ring', 'string', 'spring', 'sting', 'cling', 'fling', 'wing', 'king', 'thing', 'something', 'nothing', 'anything', 'everything', 'need', 'speed', 'feed', 'succeed', 'exceed', 'proceed', 'indeed', 'seed', 'weed', 'bleed', 'breed', 'heed', 'also', 'less', 'unless', 'perhaps', 'its', 'this', 'us', 'plus', 'bus', 'yes', 'gas', 'as', 'his', 'across', 'towards', 'afterwards', 'whereas', 'upstairs', 'downstairs']);
+    function looksThirdPersonOrPast(w) {
+      if (NOT_INFLECTED_WORDS.has(w)) return false;
+      if (/ed$/.test(w)) return true;
+      if (/s$/.test(w) && !/(ss|us|is|ous)$/.test(w)) return true;
+      return false;
+    }
+    function looksInflectedForModal(w) {
+      if (NOT_INFLECTED_WORDS.has(w)) return false;
+      if (/(ed|ing)$/.test(w)) return true;
+      if (/s$/.test(w) && !/(ss|us|is|ous)$/.test(w)) return true;
+      return false;
     }
 
     function detectCommonGrammarMistakes(userText) {
       const lower = normalizeSentence(userText);
       const notes = [];
 
-      if (/\b(?:does|do not|does not|did|did not)\s+[a-z]+(?:s|ed)\b/.test(lower)) {
+      // do/does/did not + 동사(-s/-ed), Do/Does/Did + 대명사 주어 + 동사(-s/-ed)
+      const doNeg = lower.match(/\b(?:do not|does not|did not)\s+[a-z]+\b/g) || [];
+      const doQ = lower.match(/\b(?:do|does|did)\s+(?:you|i|we|they|he|she|it)\s+[a-z]+\b/g) || [];
+      if ([...doNeg, ...doQ].some((seg) => looksThirdPersonOrPast(seg.split(/\s+/).pop()))) {
         notes.push('do/does/did 부정·의문 뒤에는 -s나 -ed를 붙이지 않고 동사원형을 씁니다.');
       }
-      if (/\b(?:will|can|could|would|should|must)\s+[a-z]+(?:s|ed|ing)\b/.test(lower)) {
-        notes.push('조동사 뒤에는 -s/-ed/-ing가 아닌 동사원형이 와야 합니다.');
+
+      // 조동사 + 동사(-s/-ed/-ing). 문장 맨 앞 조동사(의문문)는 뒤에 주어가 오므로 제외
+      const modalRe = /\b(?:will|can|could|would|should|must)\s+([a-z]+)\b/g;
+      let mm;
+      while ((mm = modalRe.exec(lower)) !== null) {
+        if (mm.index === 0) continue;
+        const w = mm[1];
+        if (['not', 'be', 'have', 'always', 'also', 'never', 'just', 'still', 'really', 'only'].includes(w)) continue;
+        if (looksInflectedForModal(w)) {
+          notes.push('조동사 뒤에는 -s/-ed/-ing가 아닌 동사원형이 와야 합니다.');
+          break;
+        }
       }
+
       if (/\bsince\b.*\b(?:yesterday|last\s+(?:week|month|year|night)|ago)\b/.test(lower)) {
         notes.push('since와 함께 쓸 때는 과거 시점(yesterday, ago 등) 대신 기간·시작 시점(since 2023 등)을 확인하세요.');
       }
@@ -4666,12 +5179,13 @@
     }
 
     function buildDiagnosticFeedback(q4, userText, passed, isHighDiff = false) {
-      const userWords = tokenizeLowerWords(userText);
+      const ctxD = getCanonContext(resolveWritingItem(q4));
+      const userWords = canonTokenPairs(userText, ctxD).map((p) => p.c);
       const patternNotes = detectCommonGrammarMistakes(userText);
 
       const grammarList = Array.isArray(q4.grammarTokens) ? q4.grammarTokens : [];
       const matchedGrammar = grammarList.filter((tok) => {
-        const gToks = tokenizeLowerWords(String(tok));
+        const gToks = canonTokenPairs(String(tok), ctxD).map((p) => p.c);
         return gToks.length > 0 && gToks.every((gt) => userWords.includes(gt));
       });
       const missingGrammar = grammarList.filter((tok) => !matchedGrammar.includes(tok));
@@ -4731,6 +5245,7 @@
       const revealedWords = hintGroups.slice(0, hintCount).flat();
 
       const diag = wSt.submitted ? buildDiagnosticFeedback(q4, wSt.userText, wSt.passed, gameState.difficulty === '상') : null;
+      const evalNow = wSt.submitted ? evaluateWritingAnswer(q4, wSt.userText) : null;
 
       panel.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -4750,15 +5265,13 @@
             const st = getWritingItemState(topic.id, gameState.difficulty, idx);
             const active = idx === wIdx;
             return `
-              <button
-                type="button"
-                onclick="selectStep4Question(${idx})"
-                class="p-3 rounded-xl border-2 text-left transition flex items-center justify-between gap-2 ${
+              <div
+                class="progress-chip p-3 rounded-xl border-2 text-left flex items-center justify-between gap-2 ${
                   active
                     ? 'border-blue-600 bg-blue-50 text-blue-950 shadow-2xs'
                     : st.passed
                     ? 'border-emerald-200 bg-emerald-50/50 text-slate-800'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300'
+                    : 'border-slate-200 bg-white text-slate-700'
                 }"
               >
                 <div>
@@ -4774,7 +5287,7 @@
                     ? 'bg-amber-100 text-amber-900'
                     : 'bg-slate-100 text-slate-600'
                 }">${st.passed ? '통과 ✓' : st.submitted ? '피드백 확인' : '도전 전'}</span>
-              </button>
+              </div>
             `;
           }).join('')}
         </div>
@@ -4826,7 +5339,7 @@
           />
         </div>
 
-        <div class="${wSt.submitted ? '' : 'hidden'} p-4 sm:p-5 rounded-2xl border ${
+        <div class="feedback-anchor ${wSt.submitted ? '' : 'hidden'} p-4 sm:p-5 rounded-2xl border ${
           wSt.passed
             ? 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
             : 'bg-blue-50/90 border-blue-200 text-blue-950'
@@ -4843,6 +5356,13 @@
               ${wSt.showModel ? '모범 답안 숨기기' : '모범 답안 보기'}
             </button>
           </div>
+
+          ${wSt.submitted && !wSt.passed && evalNow && evalNow.detail
+            ? `<div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-extrabold text-rose-900">❌ 틀린 이유: ${evalNow.detail}</div>`
+            : ''}
+          ${wSt.submitted && wSt.passed && evalNow && evalNow.note
+            ? `<div class="p-3 rounded-xl bg-white/90 border border-emerald-200 text-xs sm:text-sm font-bold text-emerald-900">ℹ️ ${evalNow.note}</div>`
+            : ''}
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div class="p-3.5 rounded-xl bg-white/90 border border-indigo-200 space-y-1">
@@ -4861,33 +5381,21 @@
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <button
-            type="button"
-            onclick="${wIdx > 0 ? `selectStep4Question(${wIdx - 1})` : 'jumpToStep(3)'}"
-            class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold"
-          >
-            ${wIdx > 0 ? '← 영작 1로' : '← 배열 문제로'}
-          </button>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="checkStep4Writing(${wIdx})" class="game-btn px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm">
-              채점하기
-            </button>
-            ${wSt.submitted
-              ? `<button type="button" onclick="retryStep4Writing(${wIdx})" class="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm">
-                  재도전
-                </button>`
-              : ''}
-            ${wIdx === 0
-              ? `<button type="button" onclick="selectStep4Question(1)" class="game-btn px-5 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-bold text-sm">
-                  영작 2 (10대 시사) →
-                </button>`
-              : `<button type="button" onclick="completeTopicQuest()" class="game-btn px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md">
-                  퀘스트 완료 🏆
-                </button>`}
-          </div>
-        </div>
+        ${renderActionBar({
+          hint: wSt.submitted ? 'Enter: 다음으로 이동' : '입력 후 Enter: 채점하기',
+          backLabel: wIdx > 0 ? '← 영작 1로' : '← 배열 문제로',
+          backAction: wIdx > 0 ? `selectStep4Question(${wIdx - 1})` : 'jumpToStep(3)',
+          secondaryHtml: wSt.submitted
+            ? `<button type="button" onclick="retryStep4Writing(${wIdx})" class="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm">재도전</button>`
+            : '',
+          primaryLabel: !wSt.submitted
+            ? '채점하기'
+            : (wIdx < writingList.length - 1 ? `영작 ${wIdx + 2} (10대 시사) →` : '퀘스트 완료 🏆'),
+          primaryAction: !wSt.submitted
+            ? `checkStep4Writing(${wIdx})`
+            : (wIdx < writingList.length - 1 ? `selectStep4Question(${wIdx + 1})` : 'completeTopicQuest()'),
+          primaryClass: !wSt.submitted ? 'bg-indigo-600 hover:bg-indigo-700' : (wIdx < writingList.length - 1 ? 'bg-cyan-600 hover:bg-cyan-700' : 'bg-emerald-600 hover:bg-emerald-700')
+        })}
       `;
     }
 
@@ -4896,6 +5404,7 @@
       tp.step4Index = wIdx;
       saveGameState();
       renderStep4();
+      scrollStageToTop();
     }
 
     function updateStep4Input(wIdx, val) {
@@ -4999,6 +5508,7 @@
       renderSidebarTopics();
       renderActiveTopicBanner();
       renderStep4();
+      scrollFeedbackIntoView();
     }
 
     function completeTopicQuest() {
@@ -5376,6 +5886,82 @@
         `어법: ${diag.grammarDetail} / 어휘: ${diag.vocabDetail} / 모범 답안: ${item.modelAnswer}`
       );
     }
+
+    // ---------- 키보드 조작: 숫자키로 보기 선택 · Enter로 확인/다음 ----------
+    function isAnyModalOpen() {
+      return ['badge-modal', 'reset-modal', 'review-modal'].some((id) => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+      });
+    }
+
+    function clickPrimaryAction() {
+      const btn = document.querySelector('.step-panel:not(.hidden) #primary-action-btn');
+      if (btn) btn.click();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      const tag = target && target.tagName ? target.tagName : '';
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target && target.isContentEditable);
+      const onButton = tag === 'BUTTON' || tag === 'A';
+      const digit = /^[1-9]$/.test(e.key) ? Number(e.key) : 0;
+
+      // 오답 복습 창
+      const reviewModal = document.getElementById('review-modal');
+      if (reviewModal && !reviewModal.classList.contains('hidden')) {
+        const item = (gameState.reviewQueue || [])[activeReviewIndex];
+        if (!item) return;
+        if (item.stepType === 'step2' && digit && !typing && digit <= item.options.length) {
+          e.preventDefault();
+          gradeReviewStep2(digit - 1);
+        } else if (e.key === 'Enter' && target && target.id === 'review-order-input') {
+          e.preventDefault();
+          gradeReviewStep3();
+        } else if (e.key === 'Enter' && target && target.id === 'review-writing-input') {
+          e.preventDefault();
+          gradeReviewStep4();
+        }
+        return;
+      }
+      if (isAnyModalOpen()) return;
+
+      const stage = document.getElementById('stage-view');
+      if (!stage || stage.classList.contains('hidden')) return;
+      const topic = getActiveTopic();
+      const tp = getTopicProgress(topic.id);
+
+      if (tp.currentStep === 2) {
+        const questions = topic.step2[gameState.difficulty];
+        const qIdx = Math.min(Math.max(tp.step2Index || 0, 0), questions.length - 1);
+        const qData = questions[qIdx];
+        const answered = Boolean(tp.step2Answers[getDiffQuestionKey(qIdx)]);
+        if (!answered && digit && !typing && digit <= qData.options.length) {
+          e.preventDefault();
+          submitStep2Answer(qIdx, digit - 1);
+        } else if (answered && e.key === 'Enter' && !typing && !onButton) {
+          e.preventDefault();
+          clickPrimaryAction();
+        }
+      } else if (tp.currentStep === 3) {
+        if (e.key === 'Enter' && !typing && !onButton) {
+          e.preventDefault();
+          clickPrimaryAction();
+        }
+      } else if (tp.currentStep === 4) {
+        if (e.key !== 'Enter') return;
+        if (target && target.id === 'step4-input') {
+          e.preventDefault();
+          const writingList = topic.step4[gameState.difficulty];
+          const wIdx = Math.min(Math.max(tp.step4Index || 0, 0), writingList.length - 1);
+          checkStep4Writing(wIdx);
+        } else if (!typing && !onButton) {
+          e.preventDefault();
+          clickPrimaryAction();
+        }
+      }
+    });
 
     window.addEventListener('DOMContentLoaded', () => {
       updateHud();
